@@ -34,6 +34,7 @@
     .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
     .badge { font-size: 11px; background: rgba(16,185,129,0.15); color: var(--green); padding: 3px 8px; border-radius: 99px; font-weight: 600; }
     .currency-pill { font-size: 10px; background: rgba(59,130,246,0.15); color: #60a5fa; border: 1px solid rgba(59,130,246,0.3); padding: 2px 6px; border-radius: 6px; font-weight: 700; margin-left: 6px; }
+    .inactive-pill { font-size: 10px; background: rgba(148,163,184,0.12); color: var(--muted); border: 1px solid rgba(148,163,184,0.25); padding: 2px 6px; border-radius: 6px; font-weight: 600; margin-left: 6px; }
     .container { max-width: 720px; margin: 0 auto; padding: 14px; }
     .panel {
       background: var(--card);
@@ -72,6 +73,28 @@
       width: auto;
       cursor: pointer;
     }
+    .quick-ranges {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .btn-chip {
+      width: auto;
+      padding: 6px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      border-radius: 99px;
+      background: #0d1217;
+      color: var(--muted);
+      border: 1px solid var(--card-border);
+      cursor: pointer;
+    }
+    .btn-chip.active {
+      background: rgba(16,185,129,0.16);
+      color: var(--green);
+      border-color: rgba(16,185,129,0.5);
+    }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .kpi-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 14px; }
     .kpi-card {
@@ -95,6 +118,10 @@
       padding: 14px;
       margin-bottom: 12px;
     }
+    .banca-card.inactive {
+      opacity: 0.78;
+      border-style: dashed;
+    }
     .banca-header {
       display: flex;
       justify-content: space-between;
@@ -102,10 +129,11 @@
       border-bottom: 1px solid var(--card-border);
       padding-bottom: 10px;
       margin-bottom: 10px;
+      gap: 8px;
     }
-    .banca-name { font-weight: 700; font-size: 15px; display: flex; align-items: center; }
+    .banca-name { font-weight: 700; font-size: 15px; display: flex; align-items: center; flex-wrap: wrap; }
     .banca-id { font-size: 11px; color: var(--muted); margin-top: 2px; }
-    .banca-sync { font-size: 11px; color: var(--muted); }
+    .banca-sync { font-size: 11px; color: var(--muted); text-align: right; white-space: nowrap; }
     .mini-row { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; }
     .mini-row span:first-child { color: var(--muted); }
     .mini-row span:last-child { font-weight: 600; }
@@ -133,17 +161,27 @@
   </div>
   <div id="dashboardPanel" class="hidden">
     <div class="panel">
+      <div class="quick-ranges">
+        <button type="button" class="btn-chip active" id="chip-today" onclick="applyQuickRange('today')">Hoy</button>
+        <button type="button" class="btn-chip" id="chip-yesterday" onclick="applyQuickRange('yesterday')">Ayer</button>
+        <button type="button" class="btn-chip" id="chip-thisWeek" onclick="applyQuickRange('thisWeek')">Esta Semana</button>
+        <button type="button" class="btn-chip" id="chip-lastWeek" onclick="applyQuickRange('lastWeek')">Semana Pasada</button>
+      </div>
       <div class="grid-2">
         <div>
-          <label>Fecha</label>
-          <input type="date" id="filterDate" onchange="fetchData()" />
+          <label>Desde</label>
+          <input type="date" id="filterStartDate" onchange="onManualDateChange()" />
         </div>
         <div>
-          <label>Filtrar Banca</label>
-          <select id="filterBanca" onchange="renderDashboard()">
-            <option value="ALL">Todas las Bancas</option>
-          </select>
+          <label>Hasta</label>
+          <input type="date" id="filterEndDate" onchange="onManualDateChange()" />
         </div>
+      </div>
+      <div style="margin-top:10px;">
+        <label>Filtrar Banca</label>
+        <select id="filterBanca" onchange="renderDashboard()">
+          <option value="ALL">Todas las Bancas</option>
+        </select>
       </div>
       <div style="display:flex; justify-content:space-between; align-items:center; margin-top:10px;">
         <span id="ownerLabel" style="font-size:12px; color:var(--muted);"></span>
@@ -154,7 +192,7 @@
       <div class="kpi-card full">
         <div class="kpi-title">SALDO NETO EN CAJA (CONSOLIDADO)</div>
         <div class="kpi-value c-green" id="kpiNeto">Bs. 0,00</div>
-        <div class="kpi-sub" id="kpiBancasCount">0 bancas reportando</div>
+        <div class="kpi-sub" id="kpiBancasCount">0 bancas registradas</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-title">TOTAL VENDIDO</div>
@@ -184,7 +222,7 @@
   const SUPABASE_URL = 'https://uajxaxpcolqesstanrbk.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_fwwrKMlZc9JYwMvzazTm9g_tuCKhfNy';
   let currentOwnerCode = localStorage.getItem('jbanca_owner_code') || '';
-  let rawRows = [];
+  let consolidatedBancas = [];
 
   const CURRENCY_CONFIG = {
     VES: { prefix: 'Bs. ', locale: 'es-VE', decimals: 2 },
@@ -193,10 +231,64 @@
     EUR: { prefix: 'EUR €', locale: 'de-DE', decimals: 2 }
   };
 
-  function getCaracasToday() {
+  function getCaracasDateObj() {
     const now = new Date();
-    const ve = new Date(now.getTime() - 4 * 60 * 60 * 1000);
-    return ve.toISOString().split('T')[0];
+    return new Date(now.getTime() - 4 * 60 * 60 * 1000);
+  }
+
+  function formatDateISO(d) {
+    return d.toISOString().split('T')[0];
+  }
+
+  function getCaracasToday() {
+    return formatDateISO(getCaracasDateObj());
+  }
+
+  function setActiveChip(key) {
+    ['today', 'yesterday', 'thisWeek', 'lastWeek'].forEach(function(k) {
+      const el = document.getElementById('chip-' + k);
+      if (el) {
+        if (k === key) el.classList.add('active');
+        else el.classList.remove('active');
+      }
+    });
+  }
+
+  function applyQuickRange(type) {
+    const ve = getCaracasDateObj();
+    const todayStr = formatDateISO(ve);
+    let startStr = todayStr;
+    let endStr = todayStr;
+
+    if (type === 'yesterday') {
+      const y = new Date(ve.getTime() - 24 * 60 * 60 * 1000);
+      startStr = formatDateISO(y);
+      endStr = startStr;
+    } else if (type === 'thisWeek') {
+      const dayOfWeek = ve.getUTCDay();
+      const diffToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+      const monday = new Date(ve.getTime() - diffToMonday * 24 * 60 * 60 * 1000);
+      startStr = formatDateISO(monday);
+      endStr = todayStr;
+    } else if (type === 'lastWeek') {
+      const dayOfWeek = ve.getUTCDay();
+      const diffToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+      const thisMonday = new Date(ve.getTime() - diffToMonday * 24 * 60 * 60 * 1000);
+      const lastMonday = new Date(thisMonday.getTime() - 7 * 24 * 60 * 60 * 1000);
+      const lastSunday = new Date(thisMonday.getTime() - 24 * 60 * 60 * 1000);
+      startStr = formatDateISO(lastMonday);
+      endStr = formatDateISO(lastSunday);
+    }
+
+    document.getElementById('filterStartDate').value = startStr;
+    document.getElementById('filterEndDate').value = endStr;
+    setActiveChip(type);
+    fetchData();
+  }
+
+  function onManualDateChange() {
+    setActiveChip('');
+    fetchData();
   }
 
   function fmtMoney(val, currencyCode) {
@@ -215,7 +307,9 @@
     if (diffMin < 1) return 'Hace un momento';
     if (diffMin < 60) return 'Hace ' + diffMin + ' min';
     const hrs = Math.floor(diffMin / 60);
-    return 'Hace ' + hrs + ' h ' + (diffMin % 60) + ' m';
+    if (hrs < 24) return 'Hace ' + hrs + ' h ' + (diffMin % 60) + ' m';
+    const days = Math.floor(hrs / 24);
+    return 'Hace ' + days + (days === 1 ? ' día' : ' días');
   }
 
   function saveOwnerCode() {
@@ -263,26 +357,113 @@
       document.getElementById('dashboardPanel').classList.remove('hidden');
       document.getElementById('btnChangeCode').classList.remove('hidden');
       document.getElementById('ownerLabel').textContent = 'Código: ' + currentOwnerCode;
-      if (!document.getElementById('filterDate').value) {
-        document.getElementById('filterDate').value = getCaracasToday();
+      if (!document.getElementById('filterStartDate').value || !document.getElementById('filterEndDate').value) {
+        const today = getCaracasToday();
+        document.getElementById('filterStartDate').value = today;
+        document.getElementById('filterEndDate').value = today;
+        setActiveChip('today');
       }
       fetchData();
     }
   }
 
   async function fetchData() {
-    const fecha = document.getElementById('filterDate').value || getCaracasToday();
+    let startDate = document.getElementById('filterStartDate').value || getCaracasToday();
+    let endDate = document.getElementById('filterEndDate').value || startDate;
+    if (startDate > endDate) {
+      const tmp = startDate;
+      startDate = endDate;
+      endDate = tmp;
+      document.getElementById('filterStartDate').value = startDate;
+      document.getElementById('filterEndDate').value = endDate;
+    }
+
     const listEl = document.getElementById('bancasList');
     showEmptyMessage(listEl, 'Consultando sincronización...');
+
     try {
-      const url = SUPABASE_URL + '/rest/v1/resumen_bancas?owner_code=eq.' + encodeURIComponent(currentOwnerCode) + '&fecha=eq.' + fecha + '&order=banca_nombre.asc';
-      const res = await fetch(url, {
-        headers: {
-          'apikey': SUPABASE_KEY
+      const headers = { 'apikey': SUPABASE_KEY };
+      const encodedOwner = encodeURIComponent(currentOwnerCode);
+
+      const allBancasUrl = SUPABASE_URL + '/rest/v1/resumen_bancas?select=banca_id,banca_nombre,moneda,ultima_conexion&owner_code=eq.' + encodedOwner + '&order=ultima_conexion.desc';
+      const rangeUrl = SUPABASE_URL + '/rest/v1/resumen_bancas?owner_code=eq.' + encodedOwner + '&fecha=gte.' + startDate + '&fecha=lte.' + endDate + '&order=banca_nombre.asc';
+
+      const [allRes, rangeRes] = await Promise.all([
+        fetch(allBancasUrl, { headers: headers }),
+        fetch(rangeUrl, { headers: headers })
+      ]);
+
+      if (!allRes.ok || !rangeRes.ok) throw new Error('Error HTTP');
+
+      const allRows = await allRes.json();
+      const rangeRows = await rangeRes.json();
+
+      const bancasMap = new Map();
+      allRows.forEach(function(r) {
+        if (!bancasMap.has(r.banca_id)) {
+          bancasMap.set(r.banca_id, {
+            banca_id: r.banca_id,
+            banca_nombre: r.banca_nombre || r.banca_id,
+            moneda: (r.moneda || 'VES').toUpperCase(),
+            ultima_conexion: r.ultima_conexion || null,
+            hasActivity: false,
+            dias_activos: 0,
+            total_vendido: 0,
+            tickets_vendidos: 0,
+            total_anulado: 0,
+            tickets_anulados: 0,
+            total_premiado: 0,
+            premios_pagados: 0,
+            comision_porcentaje: 0,
+            comision_vendedor: 0,
+            saldo_neto: 0
+          });
         }
       });
-      if (!res.ok) throw new Error('Error HTTP ' + res.status);
-      rawRows = await res.json();
+
+      rangeRows.forEach(function(r) {
+        if (!bancasMap.has(r.banca_id)) {
+          bancasMap.set(r.banca_id, {
+            banca_id: r.banca_id,
+            banca_nombre: r.banca_nombre || r.banca_id,
+            moneda: (r.moneda || 'VES').toUpperCase(),
+            ultima_conexion: r.ultima_conexion || null,
+            hasActivity: false,
+            dias_activos: 0,
+            total_vendido: 0,
+            tickets_vendidos: 0,
+            total_anulado: 0,
+            tickets_anulados: 0,
+            total_premiado: 0,
+            premios_pagados: 0,
+            comision_porcentaje: 0,
+            comision_vendedor: 0,
+            saldo_neto: 0
+          });
+        }
+        const b = bancasMap.get(r.banca_id);
+        b.hasActivity = true;
+        b.dias_activos += 1;
+        b.banca_nombre = r.banca_nombre || b.banca_nombre;
+        b.moneda = (r.moneda || b.moneda || 'VES').toUpperCase();
+        if (r.ultima_conexion && (!b.ultima_conexion || r.ultima_conexion > b.ultima_conexion)) {
+          b.ultima_conexion = r.ultima_conexion;
+        }
+        b.total_vendido += Number(r.total_vendido || 0);
+        b.tickets_vendidos += Number(r.tickets_vendidos || 0);
+        b.total_anulado += Number(r.total_anulado || 0);
+        b.tickets_anulados += Number(r.tickets_anulados || 0);
+        b.total_premiado += Number(r.total_premiado || 0);
+        b.premios_pagados += Number(r.premios_pagados || 0);
+        b.comision_porcentaje = Number(r.comision_porcentaje || b.comision_porcentaje || 0);
+        b.comision_vendedor += Number(r.comision_vendedor || 0);
+        b.saldo_neto += Number(r.saldo_neto || 0);
+      });
+
+      consolidatedBancas = Array.from(bancasMap.values()).sort(function(a, b) {
+        if (a.hasActivity !== b.hasActivity) return a.hasActivity ? -1 : 1;
+        return a.banca_nombre.localeCompare(b.banca_nombre);
+      });
 
       const select = document.getElementById('filterBanca');
       const prevSelected = select.value;
@@ -290,13 +471,13 @@
 
       const allOpt = document.createElement('option');
       allOpt.value = 'ALL';
-      allOpt.textContent = 'Todas las Bancas (' + rawRows.length + ')';
+      allOpt.textContent = 'Todas las Bancas (' + consolidatedBancas.length + ')';
       select.appendChild(allOpt);
 
-      rawRows.forEach(function(r) {
+      consolidatedBancas.forEach(function(b) {
         const opt = document.createElement('option');
-        opt.value = r.banca_id;
-        opt.textContent = r.banca_nombre + ' (' + (r.moneda || 'VES') + ')';
+        opt.value = b.banca_id;
+        opt.textContent = b.banca_nombre + ' (' + b.moneda + ')' + (b.hasActivity ? '' : ' · Inactiva');
         select.appendChild(opt);
       });
 
@@ -312,22 +493,25 @@
 
   function renderDashboard() {
     const selectedBanca = document.getElementById('filterBanca').value;
-    const rows = selectedBanca === 'ALL' ? rawRows : rawRows.filter(function(r) { return r.banca_id === selectedBanca; });
+    const rows = selectedBanca === 'ALL'
+      ? consolidatedBancas
+      : consolidatedBancas.filter(function(b) { return b.banca_id === selectedBanca; });
 
-    const currencies = Array.from(new Set(rows.map(function(r) { return (r.moneda || 'VES').toUpperCase(); })));
+    const currencies = Array.from(new Set(rows.map(function(r) { return r.moneda; })));
     const isMixedCurrency = currencies.length > 1;
     const activeCurrency = currencies[0] || 'VES';
+    const activeCount = rows.filter(function(r) { return r.hasActivity; }).length;
 
     let vendido = 0, tickets = 0, anulado = 0, ticketsAnulados = 0, premiado = 0, pagado = 0, comision = 0, neto = 0;
     rows.forEach(function(r) {
-      vendido += Number(r.total_vendido || 0);
-      tickets += Number(r.tickets_vendidos || 0);
-      anulado += Number(r.total_anulado || 0);
-      ticketsAnulados += Number(r.tickets_anulados || 0);
-      premiado += Number(r.total_premiado || 0);
-      pagado += Number(r.premios_pagados || 0);
-      comision += Number(r.comision_vendedor || 0);
-      neto += Number(r.saldo_neto || 0);
+      vendido += r.total_vendido;
+      tickets += r.tickets_vendidos;
+      anulado += r.total_anulado;
+      ticketsAnulados += r.tickets_anulados;
+      premiado += r.total_premiado;
+      pagado += r.premios_pagados;
+      comision += r.comision_vendedor;
+      neto += r.saldo_neto;
     });
 
     if (isMixedCurrency) {
@@ -344,7 +528,7 @@
     } else {
       document.getElementById('kpiNeto').textContent = fmtMoney(neto, activeCurrency);
       document.getElementById('kpiNeto').className = 'kpi-value ' + (neto >= 0 ? 'c-green' : 'c-red');
-      document.getElementById('kpiBancasCount').textContent = (rows.length === 1 ? '1 banca seleccionada' : rows.length + ' bancas activas') + ' · Moneda: ' + activeCurrency;
+      document.getElementById('kpiBancasCount').textContent = activeCount + ' de ' + rows.length + ' bancas con actividad · Moneda: ' + activeCurrency;
       document.getElementById('kpiVendido').textContent = fmtMoney(vendido, activeCurrency);
       document.getElementById('kpiTickets').textContent = tickets + ' tickets';
       document.getElementById('kpiPagado').textContent = fmtMoney(pagado, activeCurrency);
@@ -356,16 +540,16 @@
 
     const listEl = document.getElementById('bancasList');
     if (rows.length === 0) {
-      showEmptyMessage(listEl, 'No hay movimientos sincronizados para este código y fecha.');
+      showEmptyMessage(listEl, 'No hay bancas registradas para este Código de Propietario.');
       return;
     }
 
     listEl.innerHTML = '';
     rows.forEach(function(r) {
-      const cur = (r.moneda || 'VES').toUpperCase();
-      const netoBanca = Number(r.saldo_neto || 0);
+      const cur = r.moneda;
+      const netoBanca = r.saldo_neto;
       const card = document.createElement('div');
-      card.className = 'banca-card';
+      card.className = 'banca-card' + (r.hasActivity ? '' : ' inactive');
 
       const header = document.createElement('div');
       header.className = 'banca-header';
@@ -380,15 +564,22 @@
       pill.textContent = cur;
       nameEl.appendChild(pill);
 
+      if (!r.hasActivity) {
+        const statusPill = document.createElement('span');
+        statusPill.className = 'inactive-pill';
+        statusPill.textContent = 'Sin movimiento';
+        nameEl.appendChild(statusPill);
+      }
+
       const idEl = document.createElement('div');
       idEl.className = 'banca-id';
-      idEl.textContent = 'ID: ' + r.banca_id;
+      idEl.textContent = 'ID: ' + r.banca_id + (r.dias_activos > 1 ? ' · ' + r.dias_activos + ' días sumados' : '');
       info.appendChild(nameEl);
       info.appendChild(idEl);
 
       const syncEl = document.createElement('div');
       syncEl.className = 'banca-sync';
-      syncEl.textContent = '🟢 ' + timeAgo(r.ultima_conexion);
+      syncEl.textContent = (r.hasActivity ? '🟢 ' : '⚪ ') + timeAgo(r.ultima_conexion);
 
       header.appendChild(info);
       header.appendChild(syncEl);
